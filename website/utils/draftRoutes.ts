@@ -2,16 +2,22 @@ import { asResolved, isResolvable } from "@deco/deco";
 import type { Routes } from "../flags/audience.ts";
 
 /**
- * App state key holding the site's `routes` config as written, before
- * resolution. Written by `onBeforeResolveProps`, read by the router.
+ * App state key holding the site's `routes` config unresolved: the copy
+ * `onBeforeResolveProps` hands to resolution, with inline route handlers
+ * already deferred. Read by the router on draft requests.
  */
 export const RAW_ROUTES_KEY = "__rawRoutes";
 
 const PAGES_LOADER = "website/loaders/pages.ts";
 
 /**
- * Wraps the route config so prop resolution leaves it as written: `routes`
+ * Wraps the route config so prop resolution leaves it unresolved: `routes`
  * itself is resolved once, at app install, against the published release.
+ *
+ * Pass the same copy that is resolved for `routes`, whose inline handlers are
+ * deferred: when the router re-resolves the whole config for a draft, inline
+ * handlers then stay lazy, as they are in the installed routes, instead of
+ * resolving every inline page up front.
  */
 export const stashRawRoutes = (routes: Routes[]): Routes[] =>
   asResolved(routes, false);

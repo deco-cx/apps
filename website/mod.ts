@@ -266,7 +266,8 @@ export const onBeforeResolveProps = <
         : undefined,
       routes,
       // `routes` resolves once, at app install, against the published
-      // release; the router re-resolves pages from this copy for drafts.
+      // release; the router re-resolves pages from this unresolved copy of
+      // the same deferred config for drafts.
       [RAW_ROUTES_KEY]: stashRawRoutes(routes),
     };
     return newRoutes;

@@ -92,7 +92,10 @@ for (
     fn: async (t) => {
       const server = Deno.serve(
         { hostname: "127.0.0.1", port: 0, onListen() {} },
-        (req) => Response.json(drafts[new URL(req.url).pathname.slice(1)]),
+        // Shaped like Studio's decofile API (`/api/<org>/decofile/<id>/<branch>
+        // ?token=…`), which newer runtimes require of a draft pointer.
+        (req) =>
+          Response.json(drafts[new URL(req.url).pathname.split("/").pop()!]),
       );
       try {
         const deco = await Deco.init({
@@ -110,7 +113,7 @@ for (
               "__draft",
               draft === "off"
                 ? "off"
-                : `127.0.0.1:${server.addr.port}/${draft}@${draft}`,
+                : `127.0.0.1:${server.addr.port}/api/org/decofile/site/${draft}?token=t@${draft}`,
             );
           }
           const res = await deco.fetch(
