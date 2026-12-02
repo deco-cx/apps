@@ -214,10 +214,10 @@ let hostHeaderClient: unknown;
  * connect to the checked address and send the name as Host, which Deno only
  * honors through an HttpClient with allowHost.
  *
- * https needs no pin: an internal address cannot present a valid certificate
- * for the requested name, so the TLS handshake fails before a request is sent.
- * Runtimes without Deno (Cloudflare Workers) need none either: they cannot
- * reach private or metadata addresses.
+ * https is not pinned (fetch cannot keep SNI while dialing an IP): a rebound
+ * connection fails certificate verification, so no HTTP request reaches the
+ * internal address, though the TLS ClientHello does. Runtimes without Deno
+ * (Cloudflare Workers) cannot reach private or metadata addresses.
  */
 const pinToAddress = <Init extends RequestInit>(
   url: URL,
@@ -229,12 +229,10 @@ const pinToAddress = <Init extends RequestInit>(
   }).Deno;
   if (url.protocol !== "http:" || !address || !deno) return [url, init];
 
-  // Deno 1.x exposes createHttpClient only under --unstable-http.
+  // Deno 1.x exposes createHttpClient only under --unstable-http; without it
+  // the address cannot be pinned, so refuse rather than fetch unpinned.
   if (typeof deno.createHttpClient !== "function") {
-    throw new HttpError(
-      403,
-      "Plain http URLs need --unstable-http on Deno 1.x",
-    );
+    throw new HttpError(501, "Plain http URLs are not supported here");
   }
   hostHeaderClient ??= deno.createHttpClient({ allowHost: true });
 
