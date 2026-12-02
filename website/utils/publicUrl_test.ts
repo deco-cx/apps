@@ -225,6 +225,39 @@ Deno.test("fetchPublicUrl rejects hosts that resolve to internal addresses", asy
   );
 });
 
+Deno.test({
+  name:
+    "fetchPublicUrl connects plain http to the checked address (DNS rebinding)",
+  // The Host-header HttpClient is created once and shared for the process.
+  sanitizeResources: false,
+}, async () => {
+  // Answers public to the check, then the metadata address to anyone else.
+  let lookups = 0;
+  const rebindingDns: ResolveDns = (_hostname, type) =>
+    Promise.resolve(
+      type === "A"
+        ? [lookups++ === 0 ? "93.184.215.14" : "169.254.169.254"]
+        : [],
+    );
+  // Stands in for the connection: a hostname gets resolved again.
+  const connected: string[] = [];
+  const fetcher = async (input: URL, init: RequestInit) => {
+    const [ip] = /^[\d.]+$/.test(input.hostname)
+      ? [input.hostname]
+      : await rebindingDns(input.hostname, "A");
+    connected.push(`${ip} ${new Headers(init.headers).get("host")}`);
+    return new Response("ok");
+  };
+
+  const response = await fetchPublicUrl(
+    "http://rebind.example.com:8080/a.png",
+    { headers: { accept: "image/*" } },
+    { fetcher, resolveDns: rebindingDns },
+  );
+  assertEquals(await response.text(), "ok");
+  assertEquals(connected, ["93.184.215.14 rebind.example.com:8080"]);
+});
+
 Deno.test("resolveDnsOverHttps returns only answers of the requested type", async () => {
   const requested: string[] = [];
   const fetcher = (input: URL, init: RequestInit) => {
