@@ -183,28 +183,64 @@ const normalizeAddress = (address: string) =>
 
 /**
  * A public name can still point at an internal address, so check what the
- * host resolves to. The connection resolves again, so this does not stop DNS
- * rebinding.
+ * host resolves to. Returns the first checked address (IPv4 first), or
+ * undefined for an IP literal.
  */
 const assertPublicResolution = async (url: URL, resolveDns: ResolveDns) => {
-  if (isIpLiteral(url.hostname)) return;
+  if (isIpLiteral(url.hostname)) return undefined;
 
   const results = await Promise.allSettled([
     resolveDns(url.hostname, "A"),
     resolveDns(url.hostname, "AAAA"),
   ]);
   const addresses = results.flatMap((result) =>
-    result.status === "fulfilled" ? result.value : []
+    result.status === "fulfilled" ? result.value.map(normalizeAddress) : []
   );
 
   if (addresses.length === 0) {
     throw new HttpError(502, "URL host could not be resolved");
   }
-  if (
-    addresses.some((address) => isPrivateAddress(normalizeAddress(address)))
-  ) {
+  if (addresses.some(isPrivateAddress)) {
     throw new HttpError(403, "URL host is not allowed");
   }
+  return addresses[0];
+};
+
+let hostHeaderClient: unknown;
+
+/**
+ * The connection resolves the name again, so a rebinding DNS server can answer
+ * public to the check above and internal to the connection. For plain http,
+ * connect to the checked address and send the name as Host, which Deno only
+ * honors through an HttpClient with allowHost.
+ *
+ * https is not pinned (fetch cannot keep SNI while dialing an IP): a rebound
+ * connection fails certificate verification, so no HTTP request reaches the
+ * internal address, though the TLS ClientHello does. Runtimes without Deno
+ * (Cloudflare Workers) cannot reach private or metadata addresses.
+ */
+const pinToAddress = <Init extends RequestInit>(
+  url: URL,
+  address: string | undefined,
+  init: Init,
+): [URL, Init] => {
+  const deno = (globalThis as {
+    Deno?: { createHttpClient?: (options: { allowHost: boolean }) => unknown };
+  }).Deno;
+  if (url.protocol !== "http:" || !address || !deno) return [url, init];
+
+  // Deno 1.x exposes createHttpClient only under --unstable-http; without it
+  // the address cannot be pinned, so refuse rather than fetch unpinned.
+  if (typeof deno.createHttpClient !== "function") {
+    throw new HttpError(501, "Plain http URLs are not supported here");
+  }
+  hostHeaderClient ??= deno.createHttpClient({ allowHost: true });
+
+  const pinned = new URL(url);
+  pinned.hostname = address;
+  const headers = new Headers(init.headers);
+  headers.set("host", url.host);
+  return [pinned, { ...init, headers, client: hostHeaderClient }];
 };
 
 type Fetcher<Init extends RequestInit> = (
@@ -236,9 +272,11 @@ export const fetchPublicUrl = async <Init extends RequestInit = RequestInit>(
   let url = parsePublicUrl(src, { httpsOnly, allowUrl });
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await assertPublicResolution(url, resolveDns);
+    const address = await assertPublicResolution(url, resolveDns);
 
-    const response = await fetcher(url, { ...init, redirect: "manual" });
+    const response = await fetcher(
+      ...pinToAddress(url, address, { ...init, redirect: "manual" }),
+    );
     const location = response.headers.get("location");
 
     if (response.status < 300 || response.status >= 400 || !location) {
