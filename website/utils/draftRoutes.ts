@@ -48,9 +48,10 @@ const isPagesLoader = (entry: unknown): boolean =>
  * with no matching variant). Then `installed` no longer lines up with the
  * config, so the whole config is resolved against the draft instead.
  *
- * An entry that fails to resolve keeps its installed value when there is one,
- * so a broken draft degrades to the published routes instead of failing the
- * request.
+ * A failure to resolve (a rejection, or deco's wrapped loader error) degrades
+ * to the published routes instead of failing the request: the failed entry
+ * keeps its installed value, or, when the config is resolved whole, the
+ * installed routes are used as they are.
  */
 export const draftAppRoutes = async (
   stash: unknown,
@@ -61,23 +62,37 @@ export const draftAppRoutes = async (
   if (!Array.isArray(raw) || !raw.some(isPagesLoader)) {
     return installed;
   }
-  const resolveOr = async (entry: Routes, fallback?: Routes) => {
+  const FAILED = Symbol("failed");
+  const tryResolve = async (
+    entry: Routes,
+  ): Promise<Routes | undefined | typeof FAILED> => {
     try {
-      return (await resolve(entry)) ?? fallback;
+      const routes: unknown = await resolve(entry);
+      if (Array.isArray(routes)) return routes;
+      if (routes == null) return undefined;
+      // A failing loader does not reject: deco resolves it to a wrapped error
+      // that throws on any property read, so it must never reach the router
+      // (nor be logged, which would read it).
+      console.error("Could not resolve draft routes");
     } catch (error) {
       console.error("Could not resolve draft routes", error);
-      return fallback;
     }
+    return FAILED;
   };
-  const aligned = Array.isArray(installed) && installed.length === raw.length;
-  const routes = await Promise.all(
-    raw.map((entry: Routes, i) =>
-      !aligned
-        ? resolveOr(entry)
-        : isPagesLoader(entry)
-        ? resolveOr(entry, installed[i])
-        : installed[i]
-    ),
+  const resolved = (routes: (Routes | undefined)[]) =>
+    routes.filter((entry): entry is Routes => entry != null);
+
+  if (Array.isArray(installed) && installed.length === raw.length) {
+    return resolved(
+      await Promise.all(raw.map(async (entry: Routes, i) => {
+        if (!isPagesLoader(entry)) return installed[i];
+        const routes = await tryResolve(entry);
+        return routes === FAILED ? installed[i] : routes ?? installed[i];
+      })),
+    );
+  }
+  const routes = await Promise.all(raw.map(tryResolve));
+  return routes.includes(FAILED) ? installed : resolved(
+    routes.filter((entry): entry is Routes | undefined => entry !== FAILED),
   );
-  return routes.filter((entry): entry is Routes => entry != null);
 };

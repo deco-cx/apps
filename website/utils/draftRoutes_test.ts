@@ -81,6 +81,68 @@ Deno.test("draftAppRoutes keeps the installed pages when the draft fails", async
   }
 });
 
+// What deco's `wrapCaughtErrors` returns for a loader that throws: a
+// fulfilled value that rethrows the error on any property read.
+const wrappedLoaderError = (error: Error) =>
+  new Proxy({}, {
+    get: (_target, prop) => {
+      if (prop === "then" || prop === "peek") return undefined;
+      if (prop === "__isErr") return true;
+      if (prop === "toJSON") return () => null;
+      throw error;
+    },
+  });
+
+Deno.test("draftAppRoutes keeps the installed pages when the loader fails", async () => {
+  const { resolve } = draftResolver(
+    new Map([[pagesLoader, () => wrappedLoaderError(new Error("broken"))]]),
+  );
+  const error = console.error;
+  console.error = () => {};
+  try {
+    const routes = await draftAppRoutes(raw, installed, resolve);
+    assertEquals(routes, installed);
+    // The router flattens and destructures every route: it must not throw.
+    assertEquals(
+      routes!.flat().map(({ pathTemplate }) => pathTemplate),
+      ["/proxy/*", "/", "/*"],
+    );
+  } finally {
+    console.error = error;
+  }
+});
+
+Deno.test("draftAppRoutes keeps the installed routes when the whole config fails", async () => {
+  const flag = { __resolveType: "website/flags/multivariate.ts" };
+  const withFlag = [flag, pagesLoader, inline] as unknown as Routes[];
+  const installedWithoutFlag = [publishedPages, inline];
+  const { resolve } = draftResolver(
+    new Map<unknown, () => unknown>([
+      [flag, () => undefined],
+      [pagesLoader, () => wrappedLoaderError(new Error("broken"))],
+    ]),
+  );
+  const error = console.error;
+  console.error = () => {};
+  try {
+    assertStrictEquals(
+      await draftAppRoutes(withFlag, installedWithoutFlag, resolve),
+      installedWithoutFlag,
+    );
+  } finally {
+    console.error = error;
+  }
+});
+
+Deno.test("draftAppRoutes keeps an empty route list", async () => {
+  const { resolve } = draftResolver(new Map([[pagesLoader, () => []]]));
+  assertEquals(await draftAppRoutes(raw, installed, resolve), [
+    proxyRoutes,
+    [],
+    inline,
+  ]);
+});
+
 Deno.test("draftAppRoutes leaves configs without a pages loader alone", async () => {
   const { resolve, calls } = draftResolver();
   const noPages = [proxyLoader, inline] as unknown as Routes[];

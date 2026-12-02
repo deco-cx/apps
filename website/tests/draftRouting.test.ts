@@ -31,7 +31,17 @@ const manifest = {
     },
   },
   loaders: {
-    "website/loaders/pages.ts": pagesLoader,
+    // The real pages loader, failing on a draft that has a `/broken` page.
+    "website/loaders/pages.ts": {
+      ...pagesLoader,
+      default: async (...args: Parameters<typeof pagesLoader.default>) => {
+        const routes = await pagesLoader.default(...args);
+        if (routes.some(({ pathTemplate }) => pathTemplate === "/broken")) {
+          throw new Error("pages loader failed");
+        }
+        return routes;
+      },
+    },
     // Like a multivariate flag with no matching variant: install drops it.
     "site/loaders/nothing.ts": { default: () => undefined },
   },
@@ -82,6 +92,7 @@ for (
     added: { ...published, "pages-new": page("new", "/new") },
     renamed: { ...published, "pages-old": page("old", "/renamed") },
     deleted: { site: published.site, "pages-home": published["pages-home"] },
+    broken: { ...published, "pages-broken": page("broken", "/broken") },
   };
 
   Deno.test({
@@ -167,6 +178,20 @@ for (
         await t.step("a deleted page is no longer routed", async () => {
           await expectPage("/old", null, { draft: "deleted" });
         });
+
+        await t.step(
+          "a failing pages loader keeps the published routes",
+          async () => {
+            const error = console.error;
+            console.error = () => {};
+            try {
+              await expectPage("/old", "old", { draft: "broken" });
+              await expectPage("/new", null, { draft: "broken" });
+            } finally {
+              console.error = error;
+            }
+          },
+        );
 
         await t.step(
           "concurrent drafts and published stay isolated",
