@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { hasDifferentMarketingData } from "./orderForm.ts";
+import { hasDifferentMarketingData, utmiPageOf } from "./orderForm.ts";
 import type { MarketingData } from "./types.ts";
 
 // As VTEX answers: lowercase `utmipage`, nulls for empty fields.
@@ -70,4 +70,15 @@ Deno.test("writes when the tags change", () => {
     hasDifferentMarketingData(fromVtex, { ...sameAsLoader, marketingTags: [] }),
     true,
   );
+});
+
+Deno.test("keeps VTEX's utmipage when the segment has no utmi_page", () => {
+  const withPage = {
+    ...fromVtex,
+    utmipage: "home",
+  } as unknown as MarketingData;
+  // What the cart loader builds without utmi_page in the segment.
+  const built = { ...sameAsLoader, utmiPage: utmiPageOf(withPage) };
+  assertEquals(built.utmiPage, "home");
+  assertEquals(hasDifferentMarketingData(withPage, built), false);
 });

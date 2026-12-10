@@ -70,6 +70,15 @@ export const formatCookie = (orderFormId: string): Cookie => ({
 });
 
 /**
+ * The orderForm's utmi page. VTEX answers with `utmipage` (lowercase p) while
+ * the type, and what we write, say `utmiPage`.
+ */
+export const utmiPageOf = (md: MarketingData | null | undefined) =>
+  md?.utmiPage ??
+    (md as unknown as Record<string, string | undefined> | null | undefined)
+      ?.utmipage;
+
+/**
  * Whether writing `next` would change the marketingData VTEX already holds.
  *
  * VTEX answers with `utmipage` (lowercase p) and `null` for empty fields, while
@@ -83,10 +92,7 @@ export const hasDifferentMarketingData = (
   next: MarketingData,
 ) => {
   const read = (md: MarketingData, key: keyof MarketingData) => {
-    const value = md[key] ??
-      (key === "utmiPage"
-        ? (md as unknown as Record<string, string | undefined>).utmipage
-        : undefined);
+    const value = key === "utmiPage" ? utmiPageOf(md) : md[key];
     return Array.isArray(value) ? value.join("\u0000") : value ?? undefined;
   };
   return (Object.keys(next) as (keyof MarketingData)[]).some((key) =>
