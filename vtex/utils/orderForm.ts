@@ -69,12 +69,27 @@ export const formatCookie = (orderFormId: string): Cookie => ({
   sameSite: "Lax",
 });
 
+/**
+ * Whether writing `next` would change the marketingData VTEX already holds.
+ *
+ * VTEX answers with `utmipage` (lowercase p) and `null` for empty fields, while
+ * we write `utmiPage` and `undefined`; a plain `!==` saw a difference on every
+ * cart load and re-posted marketingData each time. VTEX replaces the whole
+ * attachment on each write, so every needless write is one more chance to drop
+ * a coupon applied in between.
+ */
 export const hasDifferentMarketingData = (
-  md1: MarketingData,
-  md2: MarketingData,
+  current: MarketingData,
+  next: MarketingData,
 ) => {
-  const someDifferent = Object.keys(md1).some((key) =>
-    md1[key as keyof MarketingData] !== md2[key as keyof MarketingData]
+  const read = (md: MarketingData, key: keyof MarketingData) => {
+    const value = md[key] ??
+      (key === "utmiPage"
+        ? (md as unknown as Record<string, string | undefined>).utmipage
+        : undefined);
+    return Array.isArray(value) ? value.join("\u0000") : value ?? undefined;
+  };
+  return (Object.keys(next) as (keyof MarketingData)[]).some((key) =>
+    read(current, key) !== read(next, key)
   );
-  return someDifferent;
 };
