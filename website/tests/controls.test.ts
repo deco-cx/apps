@@ -5,11 +5,16 @@ import type {} from "../mod.ts";
 
 type Listener = (event: unknown) => void;
 
-const setup = ({ framed }: { framed: boolean }) => {
+const setup = (
+  { framed, pageOrigin = "https://site.example" }: {
+    framed: boolean;
+    pageOrigin?: string;
+  },
+) => {
   const listeners: Listener[] = [];
   const parent = {};
   const win: Record<string, unknown> = {
-    location: { origin: "https://site.example", pathname: "/", search: "" },
+    location: { origin: pageOrigin, pathname: "/", search: "" },
   };
   win.parent = framed ? parent : win;
 
@@ -99,7 +104,31 @@ Deno.test("website LiveControls postMessage handling", async (t) => {
         data: inject("admin"),
       });
       assertEquals(g.__websiteControlsPwned, "admin");
+    } finally {
       delete g.__websiteControlsPwned;
+      restore();
+    }
+  });
+
+  await t.step("a deployed page ignores a parent on localhost", () => {
+    const { parent, dispatch, restore } = setup({ framed: true });
+    try {
+      for (const origin of ["http://localhost:4200", "http://127.0.0.1:4200"]) {
+        dispatch({ source: parent, origin, data: inject("local") });
+      }
+      assertEquals(g.__websiteControlsPwned, undefined);
+    } finally {
+      delete g.__websiteControlsPwned;
+      restore();
+    }
+  });
+
+  await t.step("a page on localhost accepts an editor on localhost", () => {
+    const { parent, dispatch, restore } = setup({
+      framed: true,
+      pageOrigin: "http://localhost:8000",
+    });
+    try {
       dispatch({
         source: parent,
         origin: "http://localhost:4200",
