@@ -22,26 +22,41 @@ type EditorEvent = {
   };
 };
 /**
- * Origins allowed to drive a rendered page through `postMessage` (the deco
- * admin and studio editors embed sites in an iframe and talk to them this way).
+ * Origins allowed to drive a rendered page through `postMessage`: the deco
+ * Studio editor embeds the page in an iframe and talks to it this way.
  * A page that itself runs on localhost also accepts an editor on any local port.
- * Self-hosted editors can extend the list with a comma-separated
+ * Any other editor (self-hosted, a preview build, or a local one editing a
+ * deployed site) is added per site with a comma-separated
  * `DECO_EDITOR_TRUSTED_ORIGINS`.
  */
-const TRUSTED_EDITOR_ORIGINS = [
-  "https://admin.deco.cx",
-  "https://deco.cx",
-  "https://www.deco.cx",
-  "https://play.deco.cx",
-  "https://admin-cx.deco.page",
-  "https://decocms.com",
-  "https://www.decocms.com",
+const DEFAULT_EDITOR_ORIGINS = [
   "https://studio.decocms.com",
   "https://studio-stg.decocms.com",
-  "https://staging.decocms.com",
-  ...(Deno.env.get("DECO_EDITOR_TRUSTED_ORIGINS")?.split(",") ?? [])
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+];
+/**
+ * Reads a comma-separated list of origins. Each entry is normalized to the form
+ * the browser reports in `event.origin` (lowercase, no path or trailing slash).
+ * Entries that are not http(s) URLs are dropped.
+ */
+export const parseOrigins = (value?: string): string[] =>
+  (value ?? "").split(",").map((entry) => entry.trim()).filter(Boolean)
+    .flatMap((entry) => {
+      try {
+        const { protocol, origin } = new URL(entry);
+        if (protocol === "http:" || protocol === "https:") {
+          return [origin];
+        }
+      } catch {
+        // not a URL
+      }
+      console.warn(
+        `DECO_EDITOR_TRUSTED_ORIGINS: ignoring "${entry}", expected an origin like https://editor.example.com`,
+      );
+      return [];
+    });
+export const TRUSTED_EDITOR_ORIGINS = [
+  ...DEFAULT_EDITOR_ORIGINS,
+  ...parseOrigins(Deno.env.get("DECO_EDITOR_TRUSTED_ORIGINS")),
 ];
 export const snippet = (live: Live) => {
   const onKeydown = (event: KeyboardEvent) => {
@@ -84,14 +99,18 @@ export const snippet = (live: Live) => {
   };
   const isLoopback = (origin: string) => {
     try {
-      return ["localhost", "127.0.0.1", "[::1]"].includes(
-        new URL(origin).hostname,
-      );
+      const { protocol, hostname } = new URL(origin);
+      return (protocol === "http:" || protocol === "https:") &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
     } catch {
       return false;
     }
   };
   const isTrustedOrigin = (origin: string) => {
+    // Sandboxed frames and `data:` documents report the opaque origin "null".
+    if (origin === "null") {
+      return false;
+    }
     if (live.trustedOrigins.includes(origin)) {
       return true;
     }
