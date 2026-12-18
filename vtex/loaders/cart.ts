@@ -4,6 +4,7 @@ import {
   getCheckoutVtexCookie,
   hasDifferentMarketingData,
   parseCookie,
+  utmiPageOf,
 } from "../utils/orderForm.ts";
 import {
   getOrderFormIdFromBag as getCheckoutVtexCookieFromBag,
@@ -131,7 +132,7 @@ const loader = async (
       utmSource: utm_source || cart.marketingData?.utmSource,
       utmMedium: utm_medium || cart.marketingData?.utmMedium,
       utmiCampaign: utmi_campaign || cart.marketingData?.utmiCampaign,
-      utmiPage: utmi_page || cart.marketingData?.utmiPage,
+      utmiPage: utmi_page || utmiPageOf(cart.marketingData),
       utmiPart: utmi_part || cart.marketingData?.utmiPart,
       marketingTags: cart.marketingData?.marketingTags,
       coupon: cart.marketingData?.coupon,
