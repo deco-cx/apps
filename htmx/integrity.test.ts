@@ -11,6 +11,41 @@ Deno.test("every built-in hash is a sha384 digest", () => {
   }
 });
 
+// Compares every built-in hash with the bytes the default CDN serves. A
+// wrong hash makes browsers refuse the script, so a mismatch fails; a
+// network error only skips the comparison (the suite must not depend on
+// the CDN being reachable).
+Deno.test("built-in hashes match the files on the default CDN", async (t) => {
+  for (const [version, files] of Object.entries(INTEGRITY)) {
+    for (const [name, expected] of Object.entries(files)) {
+      const path = name === "htmx" ? "dist/htmx.min.js" : `dist/ext/${name}.js`;
+      const url = `${DEFAULT_CDN}/htmx.org@${version}/${path}`;
+      let bytes: ArrayBuffer;
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+        if (res.status === 429 || res.status >= 500) {
+          await res.body?.cancel();
+          console.warn(`skipped ${url}: HTTP ${res.status}`);
+          continue;
+        }
+        assertEquals(res.status, 200, url);
+        bytes = await res.arrayBuffer();
+      } catch (e) {
+        if (e instanceof TypeError || (e as Error).name === "TimeoutError") {
+          console.warn(`skipped ${url}: ${(e as Error).message}`);
+          continue;
+        }
+        throw e;
+      }
+      const digest = new Uint8Array(
+        await crypto.subtle.digest("SHA-384", bytes),
+      );
+      const actual = `sha384-${btoa(String.fromCharCode(...digest))}`;
+      await t.step(`${version} ${name}`, () => assertEquals(actual, expected));
+    }
+  }
+});
+
 Deno.test("known version on the default CDN: built-in hashes, main file named", () => {
   assertEquals(
     htmxScripts({
