@@ -1,5 +1,5 @@
 import { Head } from "$fresh/runtime.ts";
-import { DEFAULT_CDN, INTEGRITY } from "../integrity.ts";
+import { htmxScripts, type SiteIntegrity } from "../integrity.ts";
 import { AppContext, Extension } from "../mod.ts";
 import { useScript } from "@deco/deco/hooks";
 const script = (extensions: Extension[]) => {
@@ -17,30 +17,20 @@ interface Props {
   version: string;
   cdn: string;
   extensions: Extension[];
-  /** Hashes that add to, or replace, the known ones. */
-  integrity?: Record<string, string>;
+  /** Hashes that add to, or replace, the known ones for this version. */
+  integrity?: SiteIntegrity;
 }
 function Section({ version, cdn, extensions, integrity }: Props) {
-  // The known hashes are for the bytes DEFAULT_CDN serves, so they are not
-  // used with another CDN.
-  const known = cdn === DEFAULT_CDN ? INTEGRITY[version] : undefined;
-  const sri = (name: string) => integrity?.[name] || known?.[name];
   return (
     <Head>
       <script
         dangerouslySetInnerHTML={{ __html: useScript(script, extensions) }}
       />
-      <script
-        defer
-        src={`${cdn}/htmx.org@${version}`}
-        integrity={sri("htmx")}
-        crossOrigin="anonymous"
-      />
-      {extensions.map((ext) => (
+      {htmxScripts({ version, cdn, extensions, integrity }).map((tag) => (
         <script
           defer
-          src={`${cdn}/htmx.org@${version}/dist/ext/${ext}.js`}
-          integrity={sri(ext)}
+          src={tag.src}
+          integrity={tag.integrity}
           crossOrigin="anonymous"
         />
       ))}

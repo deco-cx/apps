@@ -1,0 +1,134 @@
+import { assertEquals, assertMatch } from "@std/assert";
+import { DEFAULT_CDN, htmxScripts, INTEGRITY } from "./integrity.ts";
+
+const OTHER_CDN = "https://unpkg.com";
+
+Deno.test("every built-in hash is a sha384 digest", () => {
+  for (const [version, files] of Object.entries(INTEGRITY)) {
+    for (const [name, hash] of Object.entries(files)) {
+      assertMatch(hash, /^sha384-[A-Za-z0-9+/]{64}$/, `${version} ${name}`);
+    }
+  }
+});
+
+Deno.test("known version on the default CDN: built-in hashes, main file named", () => {
+  assertEquals(
+    htmxScripts({
+      version: "1.9.12",
+      cdn: DEFAULT_CDN,
+      extensions: ["head-support"],
+    }),
+    [
+      {
+        src: `${DEFAULT_CDN}/htmx.org@1.9.12/dist/htmx.min.js`,
+        integrity: INTEGRITY["1.9.12"].htmx,
+      },
+      {
+        src: `${DEFAULT_CDN}/htmx.org@1.9.12/dist/ext/head-support.js`,
+        integrity: INTEGRITY["1.9.12"]["head-support"],
+      },
+    ],
+  );
+});
+
+Deno.test("unknown version: tags rendered as before, without integrity", () => {
+  assertEquals(
+    htmxScripts({
+      version: "1.9.10",
+      cdn: DEFAULT_CDN,
+      extensions: ["head-support"],
+    }),
+    [
+      { src: `${DEFAULT_CDN}/htmx.org@1.9.10`, integrity: undefined },
+      {
+        src: `${DEFAULT_CDN}/htmx.org@1.9.10/dist/ext/head-support.js`,
+        integrity: undefined,
+      },
+    ],
+  );
+});
+
+Deno.test("another CDN: the built-in hashes are not used", () => {
+  assertEquals(
+    htmxScripts({ version: "1.9.12", cdn: OTHER_CDN, extensions: [] }),
+    [{ src: `${OTHER_CDN}/htmx.org@1.9.12`, integrity: undefined }],
+  );
+});
+
+Deno.test("site hashes for the current version are used, and win over the built-in ones", () => {
+  assertEquals(
+    htmxScripts({
+      version: "1.9.12",
+      cdn: DEFAULT_CDN,
+      extensions: ["head-support", "preload"],
+      integrity: {
+        version: "1.9.12",
+        hashes: { "head-support": "sha384-site" },
+      },
+    }),
+    [
+      {
+        src: `${DEFAULT_CDN}/htmx.org@1.9.12/dist/htmx.min.js`,
+        integrity: INTEGRITY["1.9.12"].htmx,
+      },
+      {
+        src: `${DEFAULT_CDN}/htmx.org@1.9.12/dist/ext/head-support.js`,
+        integrity: "sha384-site",
+      },
+      {
+        src: `${DEFAULT_CDN}/htmx.org@1.9.12/dist/ext/preload.js`,
+        integrity: INTEGRITY["1.9.12"].preload,
+      },
+    ],
+  );
+  assertEquals(
+    htmxScripts({
+      version: "2.0.4",
+      cdn: OTHER_CDN,
+      extensions: [],
+      integrity: { version: "2.0.4", hashes: { htmx: "sha384-site" } },
+    }),
+    [{
+      src: `${OTHER_CDN}/htmx.org@2.0.4/dist/htmx.min.js`,
+      integrity: "sha384-site",
+    }],
+  );
+});
+
+Deno.test("site hashes made for another version are ignored", () => {
+  const integrity = { version: "1.9.11", hashes: { htmx: "sha384-old" } };
+  // Known version: the built-in hash is used instead of the stale one.
+  assertEquals(
+    htmxScripts({
+      version: "1.9.12",
+      cdn: DEFAULT_CDN,
+      extensions: [],
+      integrity,
+    })[0].integrity,
+    INTEGRITY["1.9.12"].htmx,
+  );
+  // Unknown version on another CDN: no integrity, never the stale hash.
+  assertEquals(
+    htmxScripts({
+      version: "2.0.4",
+      cdn: OTHER_CDN,
+      extensions: [],
+      integrity,
+    }),
+    [{ src: `${OTHER_CDN}/htmx.org@2.0.4`, integrity: undefined }],
+  );
+});
+
+Deno.test("an extension with no file in the package gets no integrity", () => {
+  assertEquals(
+    htmxScripts({
+      version: "1.9.11",
+      cdn: DEFAULT_CDN,
+      extensions: ["idiomorph"],
+    })[1],
+    {
+      src: `${DEFAULT_CDN}/htmx.org@1.9.11/dist/ext/idiomorph.js`,
+      integrity: undefined,
+    },
+  );
+});

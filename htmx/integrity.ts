@@ -112,3 +112,54 @@ export const INTEGRITY: Record<string, Record<string, string>> = {
       "sha384-QILjBFil9/FrWrP1Y9Qh3vBfd7kiQE8h1BX9auwiVgsFlGwe4tEl7Y966BG178W6",
   },
 };
+
+/** Hashes a site supplies for a version or CDN the table above does not cover. */
+export interface SiteIntegrity {
+  /**
+   * @title htmx version
+   * @description The htmx version these hashes were made for. They are ignored for any other version, so a version change never pairs a script with an old hash.
+   */
+  version: string;
+  /**
+   * @title Hashes
+   * @description "htmx" for the main script (dist/htmx.min.js) and the extension name for an extension (dist/ext/<name>.js), e.g. { "htmx": "sha384-...", "head-support": "sha384-..." }.
+   */
+  hashes: Record<string, string>;
+}
+
+export interface HtmxScript {
+  src: string;
+  integrity?: string;
+}
+
+/**
+ * The htmx script tags: the main script, then one per extension. A tag gets
+ * `integrity` when a hash is known for its file: the site's hash for this
+ * version first, then the built-in table (only with DEFAULT_CDN, whose bytes
+ * it was made from). Without a hash the tag is rendered as before.
+ */
+export const htmxScripts = ({ version, cdn, extensions, integrity }: {
+  version: string;
+  cdn: string;
+  extensions: string[];
+  integrity?: SiteIntegrity;
+}): HtmxScript[] => {
+  const site = integrity?.version === version ? integrity.hashes : undefined;
+  const known = cdn === DEFAULT_CDN ? INTEGRITY[version] : undefined;
+  const sri = (name: string) => site?.[name] || known?.[name];
+  const main = sri("htmx");
+  return [
+    {
+      // The hash is of dist/htmx.min.js. Naming that file keeps the tag from
+      // depending on which file the CDN serves for the bare package URL.
+      src: main
+        ? `${cdn}/htmx.org@${version}/dist/htmx.min.js`
+        : `${cdn}/htmx.org@${version}`,
+      integrity: main,
+    },
+    ...extensions.map((ext) => ({
+      src: `${cdn}/htmx.org@${version}/dist/ext/${ext}.js`,
+      integrity: sri(ext),
+    })),
+  ];
+};

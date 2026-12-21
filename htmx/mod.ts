@@ -1,6 +1,6 @@
 import { Markdown } from "../decohub/components/Markdown.tsx";
 import { PreviewContainer } from "../utils/preview.tsx";
-import { DEFAULT_CDN } from "./integrity.ts";
+import { DEFAULT_CDN, type SiteIntegrity } from "./integrity.ts";
 import manifest, { Manifest } from "./manifest.gen.ts";
 import { type App, type FnContext } from "@deco/deco";
 export type AppContext = FnContext<Props, Manifest>;
@@ -36,9 +36,9 @@ export interface Props {
   extensions?: Extension[];
   /**
    * @title Subresource Integrity hashes
-   * @description Hash of each script for the version and CDN above, e.g. { "htmx": "sha384-...", "head-support": "sha384-..." }. Use "htmx" for the main script and the extension name for an extension. Not needed for the versions the app already knows on the default CDN.
+   * @description Hashes of the scripts for the CDN above, made for one htmx version. Not needed for the versions the app already knows on the default CDN.
    */
-  integrity?: Record<string, string>;
+  integrity?: SiteIntegrity;
 }
 /**
  * @title HTMX
@@ -46,7 +46,12 @@ export interface Props {
  * @category Frameworks
  * @logo https://raw.githubusercontent.com/deco-cx/apps/main/htmx/logo.png
  */
-export default function Site(state: Props): App<Manifest, Required<Props>> {
+export default function Site(
+  state: Props,
+): App<
+  Manifest,
+  Required<Omit<Props, "integrity">> & Pick<Props, "integrity">
+> {
   return {
     state: {
       version: state.version ?? "1.9.12",
@@ -55,7 +60,7 @@ export default function Site(state: Props): App<Manifest, Required<Props>> {
         "head-support",
         ...(state.extensions ?? []).filter((ext) => ext !== "head-support"),
       ],
-      integrity: state.integrity ?? {},
+      integrity: state.integrity,
     },
     manifest,
   };
